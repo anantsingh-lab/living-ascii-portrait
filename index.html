@@ -75,6 +75,7 @@ kbd{font:10px ui-monospace,monospace;border:1px solid var(--line);border-radius:
   <label for="picker" class="dock-btn" tabindex="0" role="button">Upload</label>
   <button type="button" id="btn-replay" class="dock-btn" title="Replay intro animation"><span>Replay</span><kbd>R</kbd></button>
   <button type="button" id="btn-calib" class="dock-btn" title="Calibrate eyes and chin"><span>Calibrate</span><kbd>C</kbd></button>
+  <button type="button" id="btn-focus" class="dock-btn" title="Zoom to face / full photo"><span>Focus</span><kbd>F</kbd></button>
   <button type="button" id="btn-debug" class="dock-btn" aria-pressed="false" title="Show debug overlay"><span>Debug</span><kbd>D</kbd></button>
   <button type="button" id="btn-theme" class="dock-btn" title="Switch Dark / Paper theme"><span id="theme-label">Dark</span><kbd>T</kbd></button>
   <button type="button" id="btn-tune" class="dock-btn" aria-expanded="false"><span>Tune</span></button>
@@ -88,7 +89,7 @@ const $=s=>document.querySelector(s),clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
 const cv=$('#stage'),ctx=cv.getContext('2d');
 const RAMP=[...' .`\',:;-~+=*xoOX#%@'],GL=[...'01<>/\\|[]{}+*#$%&'],NR=RAMP.length-1;
-const S={W:0,H:0,dpr:1,cell:9,contrast:1.15,bright:0,color:.85,ripple:1,gaze:1,scan:.45,shimmer:.6,
+const S={W:0,H:0,dpr:1,cell:7,gamma:.65,focus:false,view:{x0:0,y0:0,x1:1,y1:1},lv:{lo:0,hi:1},contrast:1.15,bright:0,color:.85,ripple:1,gaze:1,scan:.45,shimmer:.6,
   dark:true,debug:false,src:null,pix:null,fit:null,cols:0,rows:0,cells:null,live:null,rn:null,
   t0:0,done:false,px:0,py:0,mx:.5,my:.5,moved:-9,cal:null,g:null,calStep:-1,calPts:[],
   gz:{x:0,y:0},blink:{next:3,st:0,ph:-1,dbl:false},rips:[],fps:60,lastRip:0,pat:null};
@@ -113,15 +114,26 @@ function sampleCell(cx,cy,c,dst,k){
     r+=d[p];g+=d[p+1];b+=d[p+2];a+=d[p+3];
   }
   r/=4;g/=4;b/=4;a/=4;
-  dst[k]=r;dst[k+1]=g;dst[k+2]=b;dst[k+3]=(.2126*r+.7152*g+.0722*b)/255;dst[k+4]=a>100?1:0;
+  // auto-levels + gamma: stretches dark photos so shadows and faces stay visible
+  const l0=(.2126*r+.7152*g+.0722*b)/255,lv=S.lv,l1=Math.pow(clamp((l0-lv.lo)/(lv.hi-lv.lo)),S.gamma),q=Math.min(5,l1/Math.max(l0,.02));
+  dst[k]=Math.min(255,r*q);dst[k+1]=Math.min(255,g*q);dst[k+2]=Math.min(255,b*q);dst[k+3]=l1;dst[k+4]=a>100?1:0;
 }
+const toStage=(u,v)=>{const V=S.view,f=S.fit;return[f.ox+(u-V.x0)/(V.x1-V.x0)*f.w,f.oy+(v-V.y0)/(V.y1-V.y0)*f.h]};
+const toNorm=(x,y)=>{const V=S.view,f=S.fit;return[V.x0+(x-f.ox)/f.w*(V.x1-V.x0),V.y0+(y-f.oy)/f.h*(V.y1-V.y0)]};
+const FULL=()=>({x0:0,y0:0,x1:1,y1:1});
 function build(){
   const {W,H,src}=S,padT=70,padB=110;
-  const sc=Math.min(W/src.width,Math.max(H-padT-padB,100)/src.height)*.98,w=src.width*sc,h=src.height*sc;
+  const V=S.view,sx=V.x0*src.width,sy=V.y0*src.height,sw=(V.x1-V.x0)*src.width,sh=(V.y1-V.y0)*src.height;
+  const sc=Math.min(W/sw,Math.max(H-padT-padB,100)/sh)*.98,w=sw*sc,h=sh*sc;
   const ox=(W-w)/2,oy=padT+(Math.max(H-padT-padB,100)-h)/2;S.fit={ox,oy,w,h};
   const off=document.createElement('canvas');off.width=W;off.height=H;
-  const o=off.getContext('2d',{willReadFrequently:true});o.drawImage(src,ox,oy,w,h);
+  const o=off.getContext('2d',{willReadFrequently:true});o.imageSmoothingQuality='high';o.drawImage(src,sx,sy,sw,sh,ox,oy,w,h);
   S.pix=o.getImageData(0,0,W,H).data;
+  {const hist=new Uint32Array(256),d=S.pix;let tot=0,acc=0,lo=0,hi=255;
+   for(let p=0;p<d.length;p+=16){if(d[p+3]<100)continue;hist[(.2126*d[p]+.7152*d[p+1]+.0722*d[p+2])|0]++;tot++}
+   for(let v=0;v<256;v++){acc+=hist[v];if(acc>=tot*.02){lo=v;break}}
+   acc=0;for(let v=0;v<256;v++){acc+=hist[v];if(acc>=tot*.985){hi=v;break}}
+   S.lv={lo:lo/255,hi:Math.max(hi,lo+20)/255}}
   const c=S.cell;S.cols=Math.ceil(W/c);S.rows=Math.ceil(H/c);
   const n=S.cols*S.rows;S.cells=new Float32Array(n*5);S.rn=new Float32Array(n*3);
   for(let j=0;j<S.rows;j++)for(let i=0;i<S.cols;i++){
@@ -135,7 +147,7 @@ function build(){
 /* ---------- calibration geometry (eyes + chin) ---------- */
 function geo(){
   const c=S.cal,f=S.fit;if(!c||!f){S.g=null;return}
-  const P=(u,v)=>[f.ox+u*f.w,f.oy+v*f.h],L=P(c.lx,c.ly),R=P(c.rx,c.ry),C=P(c.cx,c.cy);
+  const P=toStage,L=P(c.lx,c.ly),R=P(c.rx,c.ry),C=P(c.cx,c.cy);
   const mid=[(L[0]+R[0])/2,(L[1]+R[1])/2],d=Math.hypot(R[0]-L[0],R[1]-L[1]),ang=Math.atan2(R[1]-L[1],R[0]-L[0]);
   const faceH=Math.hypot(C[0]-mid[0],C[1]-mid[1]);
   const g={ang,ca:Math.cos(ang),sa:Math.sin(ang),rx:Math.max(8,d*.24),ry:Math.max(5,Math.min(d*.14,faceH*.11)),
@@ -156,8 +168,19 @@ function geo(){
 }
 function setCal(cal,silent){
   if(cal.lx>cal.rx){[cal.lx,cal.rx]=[cal.rx,cal.lx];[cal.ly,cal.ry]=[cal.ry,cal.ly]}
-  S.cal=cal;geo();S.blink={next:now_()+1.5,st:0,ph:-1,dbl:false};
-  if(!silent)toast('Eyes locked ✓ Move your cursor — the gaze follows and the eyes blink.');
+  S.cal=cal;S.focus=true;S.view=computeView();build();replay();S.blink={next:now_()+1.5,st:0,ph:-1,dbl:false};
+  if(!silent)toast('Eyes locked ✓ Face focus is on (F = full photo). Move your cursor — gaze follows, eyes blink.');
+}
+function computeView(){   // crop to head + shoulders around the calibrated face
+  const c=S.cal,s=S.src;if(!c)return FULL();
+  const W=s.width,H=s.height,mx=(c.lx+c.rx)/2*W,my=(c.ly+c.ry)/2*H,fh=Math.max(20,Math.hypot(c.cx*W-mx,c.cy*H-my));
+  let vh=Math.min(H,fh*3.8),vw=Math.min(W,vh*.8);vh=Math.min(vh,vw/.8);
+  const x0=clamp(mx-vw/2,0,W-vw),y0=clamp(my-fh*1.6,0,H-vh);
+  return{x0:x0/W,y0:y0/H,x1:(x0+vw)/W,y1:(y0+vh)/H};
+}
+function toggleFocus(){
+  if(!S.cal){toast('Calibrate first (C) — face focus needs the eye + chin points.');return}
+  S.focus=!S.focus;S.view=S.focus?computeView():FULL();build();replay();toast(S.focus?'Face focus on':'Full photo view');
 }
 async function autoDetect(im){
   if(!('FaceDetector' in window))return;
@@ -264,7 +287,7 @@ function draw(now){
   }
   if(S.calStep>=0&&S.fit){
     const f=S.fit;ctx.strokeStyle='#ffb36b';ctx.lineWidth=1.5;
-    for(const p of S.calPts){ctx.beginPath();ctx.arc(f.ox+p[0]*f.w,f.oy+p[1]*f.h,6,0,7);ctx.stroke()}
+    for(const p of S.calPts){const q=toStage(p[0],p[1]);ctx.beginPath();ctx.arc(q[0],q[1],6,0,7);ctx.stroke()}
     ctx.beginPath();ctx.moveTo(S.px-14,S.py);ctx.lineTo(S.px+14,S.py);ctx.moveTo(S.px,S.py-14);ctx.lineTo(S.px,S.py+14);ctx.stroke();
   }
 }
@@ -291,10 +314,10 @@ function demo(){   // built-in procedural face so "Explore Experience" works wit
 }
 function replay(){S.t0=now_();S.done=false}
 function setSource(src,cal){
-  S.src=src;S.cal=null;S.g=null;S.calStep=-1;S.gz={x:0,y:0};build();replay();
+  S.src=src;S.cal=null;S.g=null;S.calStep=-1;S.focus=false;S.view=FULL();S.gz={x:0,y:0};build();replay();
   $('#welcome').classList.add('hidden');$('#dock').classList.remove('hidden');
   if(cal)setCal(cal,true);
-  else{toast('Photo loaded locally. Press C (or click Calibrate) to align eyes and chin for blinking and gaze tracking.');autoDetect(src)}
+  else{toast('Photo loaded locally. Press C (or click Calibrate) to align eyes and chin for blinking and gaze tracking — the view then zooms to your face.');autoDetect(src)}
 }
 function loadFile(f){
   if(!f||!f.type.startsWith('image/'))return;
@@ -311,7 +334,7 @@ function toast(m,sticky){
 const STEPS=['Click the centre of the LEFT eye (as it appears on screen)','Now click the centre of the RIGHT eye','Finally click the tip of the CHIN'];
 function startCal(){
   if(!S.src){toast('Load a photo first.');return}
-  S.calStep=0;S.calPts=[];toast(STEPS[0]+' · Esc to cancel',true);
+  S.focus=false;S.view=FULL();build();S.calStep=0;S.calPts=[];toast(STEPS[0]+' · Esc to cancel',true);
 }
 function addRip(x,y,a){S.rips.push({x,y,t:now_(),v:260,w:34,a,life:1.6});if(S.rips.length>8)S.rips.shift()}
 function toggleDebug(){S.debug=!S.debug;$('#btn-debug').setAttribute('aria-pressed',S.debug)}
@@ -329,7 +352,7 @@ function exportPNG(){
   cv.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ascii-portrait.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
   S.debug=d;toast('Exported ascii-portrait.png ✓');
 }
-const TUNE=[['cell','Cell size',6,16,1],['contrast','Contrast',.6,2,.05],['bright','Brightness',-.3,.3,.02],['color','Colour',0,1,.05],
+const TUNE=[['cell','Cell size',5,16,1],['gamma','Shadow lift',.3,1.2,.05],['contrast','Contrast',.6,2,.05],['bright','Brightness',-.3,.3,.02],['color','Colour',0,1,.05],
   ['ripple','Ripple',0,2,.05],['gaze','Gaze strength',0,1.5,.05],['scan','Scanlines',0,1,.05],['shimmer','Shimmer',0,1,.05]];
 for(const [key,name,min,max,step] of TUNE){
   const l=document.createElement('label');
@@ -337,7 +360,7 @@ for(const [key,name,min,max,step] of TUNE){
   const inp=l.querySelector('input'),out=l.querySelector('output');
   inp.oninput=()=>{
     S[key]=+inp.value;out.textContent=(+inp.value).toFixed(step<1?2:0);
-    if(key==='cell'){clearTimeout(rb);rb=setTimeout(()=>S.src&&build(),60)}
+    if(key==='cell'||key==='gamma'){clearTimeout(rb);rb=setTimeout(()=>S.src&&build(),60)}
   };
   $('#tune').appendChild(l);
 }
@@ -345,7 +368,7 @@ for(const [key,name,min,max,step] of TUNE){
 cv.addEventListener('pointerdown',e=>{
   if(!S.cells)return;
   if(S.calStep>=0){
-    const f=S.fit;S.calPts.push([(e.clientX-f.ox)/f.w,(e.clientY-f.oy)/f.h]);S.calStep++;
+    const f=S.fit;S.calPts.push(toNorm(e.clientX,e.clientY));S.calStep++;
     if(S.calStep<3)toast(STEPS[S.calStep]+' · Esc to cancel',true);
     else{const p=S.calPts;S.calStep=-1;setCal({lx:p[0][0],ly:p[0][1],rx:p[1][0],ry:p[1][1],cx:p[2][0],cy:p[2][1]})}
     return;
@@ -360,7 +383,7 @@ addEventListener('pointermove',e=>{
 addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   const k=e.key.toLowerCase();
-  if(k==='r')replay();else if(k==='c')startCal();else if(k==='d')toggleDebug();else if(k==='t')toggleTheme();
+  if(k==='r')replay();else if(k==='c')startCal();else if(k==='f')toggleFocus();else if(k==='d')toggleDebug();else if(k==='t')toggleTheme();
   else if(k==='s'){e.preventDefault();exportPNG()}
   else if(e.key==='Escape'&&S.calStep>=0){S.calStep=-1;toast('Calibration cancelled.')}
 });
@@ -369,7 +392,7 @@ addEventListener('drop',e=>{e.preventDefault();loadFile(e.dataTransfer.files[0])
 addEventListener('resize',()=>{clearTimeout(rb);rb=setTimeout(resize,120)});
 $('#picker').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value=''});
 $('#explore-btn').onclick=()=>setSource(demo(),{lx:310/800,ly:.44,rx:490/800,ry:.44,cx:.5,cy:.77});
-$('#btn-replay').onclick=replay;$('#btn-calib').onclick=startCal;$('#btn-debug').onclick=toggleDebug;
+$('#btn-replay').onclick=replay;$('#btn-calib').onclick=startCal;$('#btn-debug').onclick=toggleDebug;$('#btn-focus').onclick=toggleFocus;
 $('#btn-theme').onclick=toggleTheme;$('#btn-tune').onclick=toggleTune;$('#nav-controls').onclick=toggleTune;
 $('#btn-export').onclick=exportPNG;
 $('#nav-workspace').onclick=()=>document.body.classList.toggle('clean');

@@ -24,6 +24,8 @@ python3 -m http.server 8000   # then visit http://localhost:8000
 - **Blinking** — an eyelid sweeps down using skin colour sampled from the cheek, with random pauses and occasional double blinks.
 - **Ripples** — click or tap to send a ring across the portrait that displaces and brightens the glyphs.
 - **Depth and breathing** — subtle parallax driven by brightness, plus a slow breathing wave and glyph shimmer.
+- **Auto-levels + shadow lift** — dark photos are stretched automatically so faces and shadows stay readable (adjust with *Shadow lift* in Tune).
+- **Face focus** — after calibration the view zooms to head and shoulders; press `F` for the full photo.
 - **Dark / Paper themes**, scanlines and vignette.
 - **Tune panel** — live sliders for cell size, contrast, brightness, colour, ripple, gaze, scanlines and shimmer.
 - **Export PNG** of the current frame.
@@ -34,6 +36,7 @@ python3 -m http.server 8000   # then visit http://localhost:8000
 | --- | --- | --- |
 | Replay intro | `R` | Replay |
 | Calibrate eyes + chin | `C` | Calibrate |
+| Face focus (zoom to head + shoulders) | `F` | Focus |
 | Debug overlay | `D` | Debug |
 | Dark / Paper theme | `T` | Dark / Paper |
 | Export PNG | `S` | Export PNG |
