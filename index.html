@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASCII Portrait — Turning Pixels Into Personality</title>
+<style>
+:root{--bg:#07080b;--fg:#e8e6df;--mut:#8b8f98;--acc:#ffb36b;--panel:rgba(18,20,26,.82);--line:rgba(255,255,255,.12)}
+:root[data-theme=paper]{--bg:#efe9dc;--fg:#1c1a17;--mut:#6d675c;--acc:#b4481b;--panel:rgba(245,240,229,.9);--line:rgba(0,0,0,.16)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;transition:background .4s}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hidden{display:none!important}
+.topbar{position:fixed;inset:0 0 auto 0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.brand{font-weight:700}.brand span{color:var(--acc)}
+.nav{display:flex;gap:6px}
+.nav-btn,.btn,.dock-btn{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer;backdrop-filter:blur(10px);letter-spacing:0;text-transform:none}
+.nav-btn:hover,.btn:hover,.dock-btn:hover{border-color:var(--acc);color:var(--acc)}
+.welcome{position:fixed;inset:0;z-index:4;display:grid;place-items:center;pointer-events:none;padding:20px}
+.welcome-card{pointer-events:auto;max-width:520px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:34px 28px;backdrop-filter:blur(14px)}
+.eyebrow{font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--acc);margin-bottom:12px}
+h1{font:700 clamp(26px,5vw,40px)/1.1 ui-sans-serif,system-ui,sans-serif;margin-bottom:14px}
+.welcome p{color:var(--mut);margin-bottom:20px}
+.welcome .hint{margin:16px 0 0;font-size:11px}
+.actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.btn{padding:10px 20px}
+.btn.primary{background:var(--acc);color:#111;border-color:transparent;font-weight:700}
+.btn.primary:hover{color:#111;filter:brightness(1.1)}
+.dock{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;max-width:calc(100vw - 20px);display:flex;gap:4px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:999px;overflow-x:auto;backdrop-filter:blur(12px)}
+.dock-btn{display:flex;align-items:center;gap:6px;border:0;background:transparent;white-space:nowrap;padding:8px 12px}
+.dock-btn[aria-pressed=true]{background:var(--acc);color:#111}
+kbd{font:10px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mut)}
+.toast{position:fixed;left:50%;bottom:calc(72px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;width:max-content;max-width:min(560px,calc(100vw - 28px));padding:10px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:12px;backdrop-filter:blur(12px)}
+.tune{position:fixed;right:14px;top:58px;z-index:5;width:240px;max-height:calc(100vh - 150px);overflow:auto;padding:14px;border-radius:16px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(12px)}
+.tune h3{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--acc);margin-bottom:10px}
+.tune label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:11px;margin-bottom:8px}
+.tune input{grid-column:1/-1;width:100%;accent-color:var(--acc)}
+.tune output{color:var(--mut)}
+.clean .dock,.clean .toast,.clean .tune{display:none}
+</style>
+</head>
+<body>
+<header class="topbar" id="topbar" data-ui-chrome>
+  <div class="brand">ASCII<span>/portrait</span></div>
+  <nav class="nav" aria-label="Primary navigation">
+    <button type="button" id="nav-workspace" class="nav-btn">Workspace</button>
+    <button type="button" id="nav-controls" class="nav-btn" aria-expanded="false">Controls</button>
+    <label for="picker" class="nav-btn" tabindex="0" role="button">Upload Photo</label>
+  </nav>
+</header>
+
+<input type="file" id="picker" accept="image/*" hidden>
+<canvas id="stage"></canvas>
+
+<!-- Welcome / Landing Experience -->
+<main id="welcome" class="welcome">
+  <section class="welcome-card">
+    <div class="eyebrow">Interactive Animated ASCII Portrait</div>
+    <h1>Turning Pixels Into Personality.</h1>
+    <p>Transform ordinary photographs into living, breathing ASCII artwork. Built with native Canvas — your photo never leaves your browser.</p>
+    <div class="actions">
+      <label for="picker" class="btn primary" tabindex="0" role="button">Create Your Portrait</label>
+      <button type="button" id="explore-btn" class="btn">Explore Experience</button>
+    </div>
+    <p class="hint">Drop any photograph anywhere to begin.</p>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+<aside id="tune" class="tune hidden" aria-label="Tune"><h3>Tune</h3></aside>
+
+<!-- Bottom workspace dock -->
+<footer id="dock" class="dock hidden" data-ui-chrome aria-label="Portrait workspace">
+  <label for="picker" class="dock-btn" tabindex="0" role="button">Upload</label>
+  <button type="button" id="btn-replay" class="dock-btn" title="Replay intro animation"><span>Replay</span><kbd>R</kbd></button>
+  <button type="button" id="btn-calib" class="dock-btn" title="Calibrate eyes and chin"><span>Calibrate</span><kbd>C</kbd></button>
+  <button type="button" id="btn-debug" class="dock-btn" aria-pressed="false" title="Show debug overlay"><span>Debug</span><kbd>D</kbd></button>
+  <button type="button" id="btn-theme" class="dock-btn" title="Switch Dark / Paper theme"><span id="theme-label">Dark</span><kbd>T</kbd></button>
+  <button type="button" id="btn-tune" class="dock-btn" aria-expanded="false"><span>Tune</span></button>
+  <button type="button" id="btn-export" class="dock-btn" title="Export current frame as PNG"><span>Export PNG</span><kbd>S</kbd></button>
+</footer>
+
+<script>
+(()=>{
+'use strict';
+const $=s=>document.querySelector(s),clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
+const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
+const cv=$('#stage'),ctx=cv.getContext('2d');
+const RAMP=[...' .`\',:;-~+=*xoOX#%@'],GL=[...'01<>/\\|[]{}+*#$%&'],NR=RAMP.length-1;
+const S={W:0,H:0,dpr:1,cell:9,contrast:1.15,bright:0,color:.85,ripple:1,gaze:1,scan:.45,shimmer:.6,
+  dark:true,debug:false,src:null,pix:null,fit:null,cols:0,rows:0,cells:null,live:null,rn:null,
+  t0:0,done:false,px:0,py:0,mx:.5,my:.5,moved:-9,cal:null,g:null,calStep:-1,calPts:[],
+  gz:{x:0,y:0},blink:{next:3,st:0,ph:-1,dbl:false},rips:[],fps:60,lastRip:0,pat:null};
+const tmp=new Float32Array(5),now_=()=>performance.now()/1000;
+
+/* ---------- scan-line pattern ---------- */
+const pc=document.createElement('canvas');pc.width=1;pc.height=3;
+const pg=pc.getContext('2d');pg.fillStyle='#000';pg.fillRect(0,0,1,1);
+S.pat=ctx.createPattern(pc,'repeat');
+
+/* ---------- layout + image sampling ---------- */
+function resize(){
+  S.dpr=Math.min(devicePixelRatio||1,2);S.W=innerWidth;S.H=innerHeight;
+  cv.width=S.W*S.dpr;cv.height=S.H*S.dpr;ctx.setTransform(S.dpr,0,0,S.dpr,0,0);
+  S.pat=ctx.createPattern(pc,'repeat');
+  if(S.src)build();
+}
+function sampleCell(cx,cy,c,dst,k){
+  let r=0,g=0,b=0,a=0;const d=S.pix,W=S.W,H=S.H;
+  for(let n=0;n<4;n++){
+    const x=clamp(Math.round(cx+((n&1)-.5)*c*.5),0,W-1),y=clamp(Math.round(cy+((n>>1)-.5)*c*.5),0,H-1),p=(y*W+x)*4;
+    r+=d[p];g+=d[p+1];b+=d[p+2];a+=d[p+3];
+  }
+  r/=4;g/=4;b/=4;a/=4;
+  dst[k]=r;dst[k+1]=g;dst[k+2]=b;dst[k+3]=(.2126*r+.7152*g+.0722*b)/255;dst[k+4]=a>100?1:0;
+}
+function build(){
+  const {W,H,src}=S,padT=70,padB=110;
+  const sc=Math.min(W/src.width,Math.max(H-padT-padB,100)/src.height)*.98,w=src.width*sc,h=src.height*sc;
+  const ox=(W-w)/2,oy=padT+(Math.max(H-padT-padB,100)-h)/2;S.fit={ox,oy,w,h};
+  const off=document.createElement('canvas');off.width=W;off.height=H;
+  const o=off.getContext('2d',{willReadFrequently:true});o.drawImage(src,ox,oy,w,h);
+  S.pix=o.getImageData(0,0,W,H).data;
+  const c=S.cell;S.cols=Math.ceil(W/c);S.rows=Math.ceil(H/c);
+  const n=S.cols*S.rows;S.cells=new Float32Array(n*5);S.rn=new Float32Array(n*3);
+  for(let j=0;j<S.rows;j++)for(let i=0;i<S.cols;i++){
+    const k=j*S.cols+i;sampleCell(i*c+c/2,j*c+c/2,c,S.cells,k*5);
+    const dist=Math.hypot(i/S.cols-.5,j/S.rows-.5);
+    S.rn[k*3]=Math.random()*1.2+dist*1.6;S.rn[k*3+1]=Math.random()-.5;S.rn[k*3+2]=Math.random()-.5;
+  }
+  S.live=new Float32Array(S.cells);geo();
+}
+
+/* ---------- calibration geometry (eyes + chin) ---------- */
+function geo(){
+  const c=S.cal,f=S.fit;if(!c||!f){S.g=null;return}
+  const P=(u,v)=>[f.ox+u*f.w,f.oy+v*f.h],L=P(c.lx,c.ly),R=P(c.rx,c.ry),C=P(c.cx,c.cy);
+  const mid=[(L[0]+R[0])/2,(L[1]+R[1])/2],d=Math.hypot(R[0]-L[0],R[1]-L[1]),ang=Math.atan2(R[1]-L[1],R[0]-L[0]);
+  const faceH=Math.hypot(C[0]-mid[0],C[1]-mid[1]);
+  const g={ang,ca:Math.cos(ang),sa:Math.sin(ang),rx:Math.max(8,d*.24),ry:Math.max(5,Math.min(d*.14,faceH*.11)),
+    mid,chin:C,d,faceH,eyes:[L,R].map(p=>({x:p[0],y:p[1],cells:[],lid:[200,160,130]}))};
+  const cs=S.cell;
+  for(const e of g.eyes){
+    // eyelid colour = skin sampled on the cheek just below the eye
+    sampleCell(e.x-g.sa*g.ry*2.3,e.y+g.ca*g.ry*2.3,cs*1.5,tmp,0);
+    e.lid=[tmp[0]*.94,tmp[1]*.9,tmp[2]*.88];
+    for(let j=0;j<S.rows;j++)for(let i=0;i<S.cols;i++){
+      const dx=i*cs+cs/2-e.x,dy=j*cs+cs/2-e.y;
+      if(Math.abs(dx)>g.rx*1.6||Math.abs(dy)>g.rx*1.6)continue;
+      const u=dx*g.ca+dy*g.sa,v=-dx*g.sa+dy*g.ca;
+      if(Math.hypot(u/g.rx,v/g.ry)<1.35)e.cells.push(j*S.cols+i);
+    }
+  }
+  S.g=g;
+}
+function setCal(cal,silent){
+  if(cal.lx>cal.rx){[cal.lx,cal.rx]=[cal.rx,cal.lx];[cal.ly,cal.ry]=[cal.ry,cal.ly]}
+  S.cal=cal;geo();S.blink={next:now_()+1.5,st:0,ph:-1,dbl:false};
+  if(!silent)toast('Eyes locked ✓ Move your cursor — the gaze follows and the eyes blink.');
+}
+async function autoDetect(im){
+  if(!('FaceDetector' in window))return;
+  try{
+    const f=await new FaceDetector({fastMode:true,maxDetectedFaces:1}).detect(im);
+    if(!f[0])return;
+    const e=f[0].landmarks.filter(l=>l.type==='eye').map(l=>l.locations[0]).sort((a,b)=>a.x-b.x);
+    if(e.length<2)return;const bb=f[0].boundingBox,W=im.width,H=im.height;
+    setCal({lx:e[0].x/W,ly:e[0].y/H,rx:e[1].x/W,ry:e[1].y/H,cx:(e[0].x+e[1].x)/2/W,cy:(bb.y+bb.height)/H},true);
+    toast('Face auto-detected ✓ Press C to fine-tune the eyes and chin.');
+  }catch(_){}
+}
+
+/* ---------- eyes: gaze tracking + blinking ---------- */
+function blinkAmt(now){
+  const b=S.blink;
+  if(b.ph<0){if(now>b.next){b.ph=0;b.st=now}return 0}
+  const p=(now-b.st)/.26;
+  if(p>=1){
+    b.ph=-1;
+    if(b.dbl){b.dbl=false;b.next=now+2.5+Math.random()*3.5}
+    else if(Math.random()<.25){b.dbl=true;b.next=now+.12}
+    else b.next=now+2.5+Math.random()*3.5;
+    return 0;
+  }
+  return Math.sin(p*Math.PI);
+}
+function updateEyes(now){
+  const g=S.g;if(!g)return;
+  const c=S.cell,bl=blinkAmt(now);let tx,ty;
+  if(now-S.moved<3.5){const vx=S.px-g.mid[0],vy=S.py-g.mid[1],m=Math.hypot(vx,vy)||1,s=Math.min(1,m/(S.H*.3));tx=vx/m*s;ty=vy/m*s}
+  else{tx=Math.sin(now*.6)*.55;ty=Math.sin(now*.43+1)*.3}   // idle: eyes wander on their own
+  S.gz.x+=(tx-S.gz.x)*.14;S.gz.y+=(ty-S.gz.y)*.14;
+  const sx=S.gz.x*g.rx*.42*S.gaze,sy=S.gz.y*g.ry*.55*S.gaze,line=-1.15+2.3*bl,L=S.live;
+  for(const e of g.eyes)for(const k of e.cells){
+    const i=k%S.cols,j=(k/S.cols)|0,x=i*c+c/2,y=j*c+c/2,dx=x-e.x,dy=y-e.y;
+    const u=dx*g.ca+dy*g.sa,v=-dx*g.sa+dy*g.ca,d=Math.hypot(u/g.rx,v/g.ry),w=d>=1?0:smooth(1,.45,d);
+    sampleCell(x-sx*w,y-sy*w,c,L,k*5);               // shift iris toward the cursor
+    if(bl>.02&&d<1.2&&v/g.ry<line){                  // eyelid sweeping down
+      const o=k*5,m=line-v/g.ry<.38?.42:1;           // darker lash line at the lid edge
+      L[o]=e.lid[0]*m;L[o+1]=e.lid[1]*m;L[o+2]=e.lid[2]*m;L[o+3]=(.2126*L[o]+.7152*L[o+1]+.0722*L[o+2])/255;
+    }
+  }
+}
+
+/* ---------- main renderer ---------- */
+function draw(now){
+  const {W,H,cols,rows,cell:c}=S,dk=S.dark;
+  ctx.globalAlpha=1;ctx.fillStyle=dk?'#07080b':'#efe9dc';ctx.fillRect(0,0,W,H);
+  if(S.cells){
+    updateEyes(now);
+    const T=now-S.t0;if(T>4)S.done=true;
+    S.rips=S.rips.filter(r=>now-r.t<r.life);
+    const live=S.live,rn=S.rn,rips=S.rips,fr=now*8|0,mxo=(S.mx-.5)*10,myo=(S.my-.5)*6;
+    ctx.font=`${c*1.08}px ui-monospace,Menlo,Consolas,monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+      const k=j*cols+i,o=k*5;if(!live[o+4])continue;
+      let x=i*c+c/2,y=j*c+c/2,al=1,gl=false;
+      if(!S.done){   // intro: glyphs fly in from random spots and settle
+        const p=clamp((T-rn[k*3])/1.5);if(p<=0)continue;
+        const e=1-Math.pow(1-p,3);x+=rn[k*3+1]*W*(1-e)*.9;y+=rn[k*3+2]*H*(1-e)*.9;al=e;gl=p<.75;
+      }
+      const L=clamp((live[o+3]-.5)*S.contrast+.5+S.bright);let boost=0;
+      x+=mxo*(L-.45);y+=myo*(L-.45)+Math.sin(now*1.3+i*.09)*.5*S.shimmer;   // pseudo-depth parallax + breathing
+      for(const rp of rips){   // click ripples
+        const dx=x-rp.x,dy=y-rp.y,d=Math.sqrt(dx*dx+dy*dy)||1;
+        const a=Math.exp(-(((d-(now-rp.t)*rp.v)/rp.w)**2))*rp.a*(1-(now-rp.t)/rp.life);
+        if(a>.02){const m=a*S.ripple*c*1.6/d;x+=dx*m;y+=dy*m;boost+=a*S.ripple}
+      }
+      let idx=Math.round((dk?L:1-L)*NR);
+      if(S.shimmer>0){const h=Math.sin(k*12.9898+fr*78.233)*43758.5453;if(h-Math.floor(h)<.05*S.shimmer)idx+=((h*1000)|0)&1?1:-1}
+      idx=clamp(idx,0,NR);
+      let ch=gl?GL[(k*7919+fr*104729)%GL.length]:RAMP[idx];
+      if(!gl&&idx<2&&boost>.12)ch=boost>.5?'o':'.';
+      if(ch===' ')continue;
+      const gr=L*255,m=S.color;
+      let r=live[o]*m+gr*(1-m),g=live[o+1]*m+gr*(1-m),b=live[o+2]*m+gr*(1-m);
+      if(dk){const f=.7+.55*L+boost*.9+(gl?.5:0);r*=f;g*=f;b*=f}else{r*=.78;g*=.78;b*=.78}
+      ctx.globalAlpha=al;
+      ctx.fillStyle=`rgb(${clamp(r,0,255)|0},${clamp(g,0,255)|0},${clamp(b,0,255)|0})`;
+      ctx.fillText(ch,x,y);
+    }
+    ctx.globalAlpha=1;
+  }else{   // idle backdrop on the welcome screen
+    ctx.font='14px ui-monospace,Menlo,monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let y=8;y<H;y+=16)for(let x=8;x<W;x+=16){
+      const v=Math.sin(x*.012+now*.8)+Math.sin(y*.015-now*.6)+Math.sin((x+y)*.008+now*.4),t=(v+3)/6;
+      if(t<.45)continue;
+      ctx.fillStyle=dk?`rgba(255,179,107,${(t-.4)*.7})`:`rgba(40,30,20,${(t-.4)*.7})`;
+      ctx.fillText(RAMP[Math.min(NR,(t*NR)|0)],x,y);
+    }
+  }
+  if(S.scan>0){ctx.globalAlpha=S.scan*(dk?1:.35);ctx.fillStyle=S.pat;ctx.fillRect(0,0,W,H);ctx.globalAlpha=1}
+  const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);
+  vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,dk?'rgba(0,0,0,.55)':'rgba(60,40,10,.18)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+  if(S.debug){
+    const g=S.g;ctx.lineWidth=1.2;ctx.font='11px ui-monospace,monospace';ctx.textAlign='left';ctx.fillStyle='#0f0';ctx.strokeStyle='#0f0';
+    if(g){
+      for(const e of g.eyes){ctx.beginPath();ctx.ellipse(e.x,e.y,g.rx,g.ry,g.ang,0,7);ctx.stroke();ctx.fillRect(e.x-2,e.y-2,4,4)}
+      ctx.beginPath();ctx.moveTo(g.mid[0],g.mid[1]);ctx.lineTo(g.chin[0],g.chin[1]);ctx.stroke();ctx.fillRect(g.chin[0]-3,g.chin[1]-3,6,6);
+    }
+    ctx.fillText(`fps ${S.fps|0} · grid ${cols}×${rows} · gaze ${S.gz.x.toFixed(2)},${S.gz.y.toFixed(2)} · ${g?'calibrated':'not calibrated'}`,14,H-118);
+  }
+  if(S.calStep>=0&&S.fit){
+    const f=S.fit;ctx.strokeStyle='#ffb36b';ctx.lineWidth=1.5;
+    for(const p of S.calPts){ctx.beginPath();ctx.arc(f.ox+p[0]*f.w,f.oy+p[1]*f.h,6,0,7);ctx.stroke()}
+    ctx.beginPath();ctx.moveTo(S.px-14,S.py);ctx.lineTo(S.px+14,S.py);ctx.moveTo(S.px,S.py-14);ctx.lineTo(S.px,S.py+14);ctx.stroke();
+  }
+}
+let last=performance.now();
+function loop(ts){requestAnimationFrame(loop);S.fps+=(1000/Math.max(1,ts-last)-S.fps)*.05;last=ts;draw(ts/1000)}
+
+/* ---------- loading photos ---------- */
+function demo(){   // built-in procedural face so "Explore Experience" works with no photo
+  const c=document.createElement('canvas');c.width=800;c.height=1000;const x=c.getContext('2d');
+  const bg=x.createLinearGradient(0,0,0,1000);bg.addColorStop(0,'#1d2a44');bg.addColorStop(1,'#c9733a');x.fillStyle=bg;x.fillRect(0,0,800,1000);
+  x.fillStyle='#2a1f1a';x.beginPath();x.ellipse(400,430,250,330,0,0,7);x.fill();
+  x.fillStyle='#3b6ea5';x.beginPath();x.ellipse(400,1000,330,200,0,0,7);x.fill();
+  x.fillStyle='#d09670';x.fillRect(340,720,120,140);x.beginPath();x.ellipse(400,500,190,270,0,0,7);x.fill();
+  for(const ex of [310,490]){
+    x.fillStyle='#f4efe6';x.beginPath();x.ellipse(ex,440,58,28,0,0,7);x.fill();
+    x.fillStyle='#5a3418';x.beginPath();x.arc(ex,440,24,0,7);x.fill();
+    x.fillStyle='#0b0b0b';x.beginPath();x.arc(ex,440,11,0,7);x.fill();
+    x.fillStyle='#fff';x.beginPath();x.arc(ex-7,433,5,0,7);x.fill();
+    x.strokeStyle='#2a1f1a';x.lineWidth=12;x.beginPath();x.moveTo(ex-65,395);x.quadraticCurveTo(ex,365,ex+65,395);x.stroke();
+  }
+  x.strokeStyle='#a56a4b';x.lineWidth=8;x.beginPath();x.moveTo(400,470);x.quadraticCurveTo(375,560,400,585);x.stroke();
+  x.fillStyle='#9c3b3b';x.beginPath();x.ellipse(400,665,55,17,0,0,7);x.fill();
+  return c;
+}
+function replay(){S.t0=now_();S.done=false}
+function setSource(src,cal){
+  S.src=src;S.cal=null;S.g=null;S.calStep=-1;S.gz={x:0,y:0};build();replay();
+  $('#welcome').classList.add('hidden');$('#dock').classList.remove('hidden');
+  if(cal)setCal(cal,true);
+  else{toast('Photo loaded locally. Press C (or click Calibrate) to align eyes and chin for blinking and gaze tracking.');autoDetect(src)}
+}
+function loadFile(f){
+  if(!f||!f.type.startsWith('image/'))return;
+  const url=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{setSource(im);URL.revokeObjectURL(url)};im.src=url;
+}
+
+/* ---------- UI ---------- */
+let tt,rb;
+function toast(m,sticky){
+  const t=$('#toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(tt);
+  if(!sticky)tt=setTimeout(()=>t.classList.add('hidden'),7000);
+}
+const STEPS=['Click the centre of the LEFT eye (as it appears on screen)','Now click the centre of the RIGHT eye','Finally click the tip of the CHIN'];
+function startCal(){
+  if(!S.src){toast('Load a photo first.');return}
+  S.calStep=0;S.calPts=[];toast(STEPS[0]+' · Esc to cancel',true);
+}
+function addRip(x,y,a){S.rips.push({x,y,t:now_(),v:260,w:34,a,life:1.6});if(S.rips.length>8)S.rips.shift()}
+function toggleDebug(){S.debug=!S.debug;$('#btn-debug').setAttribute('aria-pressed',S.debug)}
+function toggleTheme(){
+  S.dark=!S.dark;document.documentElement.dataset.theme=S.dark?'dark':'paper';
+  $('#theme-label').textContent=S.dark?'Dark':'Paper';
+}
+function toggleTune(){
+  const t=$('#tune');t.classList.toggle('hidden');const open=!t.classList.contains('hidden');
+  $('#btn-tune').setAttribute('aria-expanded',open);$('#nav-controls').setAttribute('aria-expanded',open);
+}
+function exportPNG(){
+  if(!S.cells){toast('Load a portrait first.');return}
+  const d=S.debug;S.debug=false;draw(now_());
+  cv.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='ascii-portrait.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
+  S.debug=d;toast('Exported ascii-portrait.png ✓');
+}
+const TUNE=[['cell','Cell size',6,16,1],['contrast','Contrast',.6,2,.05],['bright','Brightness',-.3,.3,.02],['color','Colour',0,1,.05],
+  ['ripple','Ripple',0,2,.05],['gaze','Gaze strength',0,1.5,.05],['scan','Scanlines',0,1,.05],['shimmer','Shimmer',0,1,.05]];
+for(const [key,name,min,max,step] of TUNE){
+  const l=document.createElement('label');
+  l.innerHTML=`<span>${name}</span><output>${S[key]}</output><input type="range" min="${min}" max="${max}" step="${step}" value="${S[key]}">`;
+  const inp=l.querySelector('input'),out=l.querySelector('output');
+  inp.oninput=()=>{
+    S[key]=+inp.value;out.textContent=(+inp.value).toFixed(step<1?2:0);
+    if(key==='cell'){clearTimeout(rb);rb=setTimeout(()=>S.src&&build(),60)}
+  };
+  $('#tune').appendChild(l);
+}
+
+cv.addEventListener('pointerdown',e=>{
+  if(!S.cells)return;
+  if(S.calStep>=0){
+    const f=S.fit;S.calPts.push([(e.clientX-f.ox)/f.w,(e.clientY-f.oy)/f.h]);S.calStep++;
+    if(S.calStep<3)toast(STEPS[S.calStep]+' · Esc to cancel',true);
+    else{const p=S.calPts;S.calStep=-1;setCal({lx:p[0][0],ly:p[0][1],rx:p[1][0],ry:p[1][1],cx:p[2][0],cy:p[2][1]})}
+    return;
+  }
+  addRip(e.clientX,e.clientY,1);
+});
+addEventListener('pointermove',e=>{
+  S.px=e.clientX;S.py=e.clientY;S.mx=e.clientX/S.W;S.my=e.clientY/S.H;
+  const t=now_();S.moved=t;
+  if(S.cells&&S.calStep<0&&t-S.lastRip>.5){S.lastRip=t;addRip(e.clientX,e.clientY,.35)}
+});
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  if(k==='r')replay();else if(k==='c')startCal();else if(k==='d')toggleDebug();else if(k==='t')toggleTheme();
+  else if(k==='s'){e.preventDefault();exportPNG()}
+  else if(e.key==='Escape'&&S.calStep>=0){S.calStep=-1;toast('Calibration cancelled.')}
+});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();loadFile(e.dataTransfer.files[0])});
+addEventListener('resize',()=>{clearTimeout(rb);rb=setTimeout(resize,120)});
+$('#picker').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value=''});
+$('#explore-btn').onclick=()=>setSource(demo(),{lx:310/800,ly:.44,rx:490/800,ry:.44,cx:.5,cy:.77});
+$('#btn-replay').onclick=replay;$('#btn-calib').onclick=startCal;$('#btn-debug').onclick=toggleDebug;
+$('#btn-theme').onclick=toggleTheme;$('#btn-tune').onclick=toggleTune;$('#nav-controls').onclick=toggleTune;
+$('#btn-export').onclick=exportPNG;
+$('#nav-workspace').onclick=()=>document.body.classList.toggle('clean');
+
+resize();requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
